@@ -8,8 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="manifest" href="./manifest.json">
-  <meta name="theme-color" content="#0f172a">
+  <link rel="manifest" href="./manifest.json" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -29,7 +28,6 @@
     };
   </script>
   <style>
-    /* Custom subtle scrollbars & tap-friendly controls */
     ::-webkit-scrollbar { width: 8px; height: 8px; }
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
@@ -42,7 +40,7 @@
   </style>
 </head>
 <body class="bg-slatebg text-slate-100 min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
-  <!-- Toast / Message Box (replaces alert/confirm) -->
+  <!-- Toast / Message Box -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm rounded-xl border border-emerald-500/40 bg-panel px-4 py-3 text-sm text-slate-100 shadow-2xl"></div>
 
   <!-- Confirmation Modal -->
@@ -65,7 +63,7 @@
         <button id="closePwaModal" type="button" class="rounded-lg bg-slate-800 px-2.5 py-1 text-sm text-slate-300 hover:bg-slate-700">✕</button>
       </div>
       <p class="mt-2 text-sm text-slate-300">
-        PulseTrack automatically saves to <code class="text-emerald-400">localStorage</code> and syncs a mirror to <code class="text-emerald-400">IndexedDB</code>. When hosted over HTTPS (or localhost), you can add a manifest + service worker for home-screen install:
+        PulseTrack saves to <code class="text-emerald-400">localStorage</code> and mirrors to <code class="text-emerald-400">IndexedDB</code>. Keep <code class="text-emerald-400">manifest.json</code>, <code class="text-emerald-400">sw.js</code>, and your icon PNGs in the repo root, and bump <code class="text-emerald-400">CACHE</code> in <code class="text-emerald-400">sw.js</code> whenever you update <code class="text-emerald-400">index.html</code>.
       </p>
       <div class="mt-3 space-y-3 text-xs">
         <div>
@@ -73,17 +71,23 @@
           <pre class="overflow-x-auto rounded-xl border border-slate-700 bg-slatebg p-3 text-slate-200">{
   "name": "PulseTrack Workout Planner",
   "short_name": "PulseTrack",
-  "start_url": "./index.html",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0f172a",
-  "theme_color": "#0f172a"
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
 }</pre>
         </div>
         <div>
           <div class="mb-1 font-semibold text-emerald-400">sw.js (Service Worker)</div>
-          <pre class="overflow-x-auto rounded-xl border border-slate-700 bg-slatebg p-3 text-slate-200">const CACHE = 'pulsetrack-v1';
+          <pre class="overflow-x-auto rounded-xl border border-slate-700 bg-slatebg p-3 text-slate-200">const CACHE = 'pulsetrack-v2';
+const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
-  caches.open(CACHE).then(c => c.addAll(['./', './index.html']))
+  caches.open(CACHE).then(c => c.addAll(ASSETS))
 ));
 self.addEventListener('fetch', e => e.respondWith(
   caches.match(e.request).then(r => r || fetch(e.request))
@@ -238,6 +242,22 @@ self.addEventListener('fetch', e => e.respondWith(
               <input id="customExerciseInput" type="text" placeholder="e.g., Hack Squat or Cable Lateral Raise" class="mt-1.5 w-full rounded-xl border border-slate-700 bg-slatebg px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
             </div>
 
+            <!-- Multi-Exercise Session Queue -->
+            <div class="rounded-xl border border-slate-700/80 bg-slatebg/80 p-3 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  Queued Exercises (<span id="queueCount">0</span>)
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <button id="loadTemplateBtn" type="button" class="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-slate-700">Load Template</button>
+                  <button id="queueExerciseBtn" type="button" class="rounded-lg bg-sky-500/20 px-2.5 py-1 text-[11px] font-bold text-sky-300 ring-1 ring-sky-500/40 hover:bg-sky-500/30">+ Queue Exercise</button>
+                </div>
+              </div>
+              <div id="exerciseQueueList" class="space-y-1.5 text-xs text-slate-300">
+                <p class="text-slate-500">Queue multiple exercises for this split, or submit directly to save just one.</p>
+              </div>
+            </div>
+
             <!-- Per-Set Logger -->
             <div class="rounded-xl border border-slate-700/80 bg-card p-3.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -346,9 +366,6 @@ self.addEventListener('fetch', e => e.respondWith(
   </div>
 
   <script>
-    // =========================================================================
-    // PulseTrack — State, Storage (localStorage + IndexedDB mirror), & Logic
-    // =========================================================================
     const STORAGE_KEY = 'pulsetrack_sessions_v1';
     const DB_NAME = 'PulseTrackDB';
     const STORE_NAME = 'sessions';
@@ -359,6 +376,32 @@ self.addEventListener('fetch', e => e.respondWith(
       'Shoulders': ['DB Shoulder Press', 'Lateral Raises', 'Rear Delt Flyes', 'Front Raises', 'Upright Row'],
       'Legs': ['Barbell Squat', 'Romanian Deadlift', 'Leg Press', 'Leg Curl', 'Calf Raises'],
       'Leg & Shoulder': ['Goblet Squat + Arnold Press', 'Bulgarian Split Squat', 'DB Shoulder Press', 'Leg Extension', 'Lateral Raises'],
+    };
+
+    const SPLIT_TEMPLATES = {
+      'Push': [
+        { title: 'Bench Press', sets: [{ reps: 8, weight: 60 }, { reps: 8, weight: 65 }, { reps: 8, weight: 65 }] },
+        { title: 'Incline DB Press', sets: [{ reps: 10, weight: 22 }, { reps: 10, weight: 24 }, { reps: 10, weight: 24 }] },
+        { title: 'Cable Flyes', sets: [{ reps: 15, weight: 12.5 }, { reps: 15, weight: 12.5 }] },
+        { title: 'Tricep Pushdowns', sets: [{ reps: 12, weight: 25 }, { reps: 12, weight: 27.5 }] },
+      ],
+      'Pull': [
+        { title: 'Lat Pulldown', sets: [{ reps: 10, weight: 50 }, { reps: 10, weight: 55 }] },
+        { title: 'Barbell Row', sets: [{ reps: 8, weight: 60 }, { reps: 8, weight: 60 }] },
+        { title: 'Face Pulls', sets: [{ reps: 15, weight: 20 }, { reps: 15, weight: 20 }] },
+      ],
+      'Shoulders': [
+        { title: 'DB Shoulder Press', sets: [{ reps: 10, weight: 20 }, { reps: 10, weight: 22 }] },
+        { title: 'Lateral Raises', sets: [{ reps: 15, weight: 8 }, { reps: 15, weight: 10 }] },
+      ],
+      'Legs': [
+        { title: 'Barbell Squat', sets: [{ reps: 8, weight: 80 }, { reps: 8, weight: 90 }] },
+        { title: 'Romanian Deadlift', sets: [{ reps: 10, weight: 70 }, { reps: 10, weight: 70 }] },
+      ],
+      'Leg & Shoulder': [
+        { title: 'Goblet Squat + Arnold Press', sets: [{ reps: 10, weight: 24 }, { reps: 10, weight: 24 }] },
+        { title: 'Lateral Raises', sets: [{ reps: 15, weight: 8 }, { reps: 15, weight: 10 }] },
+      ],
     };
 
     const INTENSITY_MULTIPLIER = { Low: 3.5, Moderate: 6.0, High: 9.0, HIIT: 11.5 };
@@ -373,10 +416,10 @@ self.addEventListener('fetch', e => e.respondWith(
         { reps: 10, weight: 60 },
         { reps: 8, weight: 65 },
       ],
+      exerciseQueue: [],
       editingId: null,
     };
 
-    // ---------- Date Utilities ----------
     function toISO(dateObj) {
       const y = dateObj.getFullYear();
       const m = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -392,7 +435,7 @@ self.addEventListener('fetch', e => e.respondWith(
 
     function getCurrentWeekRange() {
       const now = new Date();
-      const day = now.getDay(); // 0=Sun..6=Sat
+      const day = now.getDay();
       const diffToMon = day === 0 ? -6 : 1 - day;
       const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
       const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
@@ -424,7 +467,6 @@ self.addEventListener('fetch', e => e.respondWith(
       return Math.round((Number(durationMin) || 0) * mult);
     }
 
-    // ---------- Toast & Confirm Dialogs ----------
     let toastTimer = null;
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -458,7 +500,6 @@ self.addEventListener('fetch', e => e.respondWith(
       });
     }
 
-    // ---------- Persistence: localStorage + IndexedDB Mirror ----------
     function openIDB() {
       return new Promise((resolve, reject) => {
         if (!('indexedDB' in window)) return reject(new Error('No IndexedDB'));
@@ -481,9 +522,7 @@ self.addEventListener('fetch', e => e.respondWith(
         const store = tx.objectStore(STORE_NAME);
         store.clear();
         sessions.forEach((s) => store.put(s));
-      } catch (_) {
-        // Fallback already saved in localStorage
-      }
+      } catch (_) {}
     }
 
     function saveSessions() {
@@ -517,7 +556,6 @@ self.addEventListener('fetch', e => e.respondWith(
       }
     }
 
-    // ---------- Form & UI Builders ----------
     function populateExercises(selectedExercise = null) {
       const split = document.getElementById('gymSplit').value;
       const select = document.getElementById('exerciseSelect');
@@ -601,6 +639,55 @@ self.addEventListener('fetch', e => e.respondWith(
       });
     }
 
+    function buildCurrentGymExercise() {
+      const split = document.getElementById('gymSplit').value;
+      const sel = document.getElementById('exerciseSelect').value;
+      const title = sel === '__custom__' ? document.getElementById('customExerciseInput').value.trim() : sel;
+      if (!title) return null;
+      return {
+        split,
+        title,
+        sets: state.sets.map((s) => ({
+          reps: Math.max(1, Number(s.reps) || 1),
+          weight: Math.max(0, Number(s.weight) || 0),
+        })),
+      };
+    }
+
+    function renderExerciseQueue() {
+      const listEl = document.getElementById('exerciseQueueList');
+      const countEl = document.getElementById('queueCount');
+      const submitBtn = document.getElementById('submitBtn');
+      if (!listEl || !countEl) return;
+
+      countEl.textContent = String(state.exerciseQueue.length);
+      if (!state.editingId) {
+        submitBtn.textContent = state.exerciseQueue.length
+          ? `Save All (${state.exerciseQueue.length} Exercises)`
+          : 'Save Workout Session';
+      }
+
+      if (!state.exerciseQueue.length) {
+        listEl.innerHTML = '<p class="text-slate-500">Queue multiple exercises for this split, or submit directly to save just one.</p>';
+        return;
+      }
+
+      listEl.innerHTML = '';
+      state.exerciseQueue.forEach((ex, idx) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between rounded-lg bg-card px-2.5 py-1.5 border border-slate-800';
+        row.innerHTML = `
+          <span><strong class="text-white">${escapeHtml(ex.title)}</strong> <span class="text-slate-400">(${ex.split} · ${ex.sets.length} sets)</span></span>
+          <button type="button" data-qidx="${idx}" class="text-rose-300 hover:text-rose-200 font-bold px-1.5">✕</button>
+        `;
+        row.querySelector('button').addEventListener('click', () => {
+          state.exerciseQueue.splice(idx, 1);
+          renderExerciseQueue();
+        });
+        listEl.appendChild(row);
+      });
+    }
+
     function setMode(mode) {
       state.mode = mode;
       document.querySelectorAll('.mode-tab').forEach((btn) => {
@@ -625,7 +712,6 @@ self.addEventListener('fetch', e => e.respondWith(
       document.getElementById('cardioLoadPreview').textContent = calcCardioLoad(dur, intensity);
     }
 
-    // ---------- Filtering, KPIs & Session Rendering ----------
     function getFilteredSessions() {
       const { rangeStart, rangeEnd, filter } = state;
       return state.sessions
@@ -644,7 +730,6 @@ self.addEventListener('fetch', e => e.respondWith(
       const filtered = getFilteredSessions();
       document.getElementById('rangeCaption').textContent = `${state.rangeStart} → ${state.rangeEnd} · ${filtered.length} session(s)`;
 
-      // KPIs
       const completedCount = filtered.filter((s) => s.status === 'completed').length;
       let totalVol = 0;
       let totalDist = 0;
@@ -667,7 +752,6 @@ self.addEventListener('fetch', e => e.respondWith(
       document.getElementById('kpiCardio').textContent = `${totalCardioMin} min`;
       document.getElementById('kpiLoadSub').textContent = `Load score: ${totalCardioLoad.toLocaleString()}`;
 
-      // Session Cards
       const listEl = document.getElementById('sessionsList');
       if (filtered.length === 0) {
         listEl.innerHTML = `
@@ -769,7 +853,6 @@ self.addEventListener('fetch', e => e.respondWith(
         .replace(/"/g, '&quot;');
     }
 
-    // ---------- CRUD Handlers ----------
     async function handleSessionAction(action, id) {
       const idx = state.sessions.findIndex((s) => s.id === id);
       if (idx === -1) return;
@@ -801,6 +884,8 @@ self.addEventListener('fetch', e => e.respondWith(
         showToast('Session deleted.');
       } else if (action === 'edit') {
         state.editingId = item.id;
+        state.exerciseQueue = [];
+        renderExerciseQueue();
         document.getElementById('formTitle').textContent = 'Edit Workout Session';
         document.getElementById('submitBtn').textContent = 'Update Workout Session';
         document.getElementById('cancelEditBtn').classList.remove('hidden');
@@ -833,12 +918,11 @@ self.addEventListener('fetch', e => e.respondWith(
     function resetFormEdit() {
       state.editingId = null;
       document.getElementById('formTitle').textContent = 'Plan / Log Workout';
-      document.getElementById('submitBtn').textContent = 'Save Workout Session';
       document.getElementById('cancelEditBtn').classList.add('hidden');
       document.getElementById('sessionNotes').value = '';
+      renderExerciseQueue();
     }
 
-    // ---------- Event Listeners & Boot ----------
     function bindEvents() {
       document.querySelectorAll('.mode-tab').forEach((btn) => {
         btn.addEventListener('click', () => setMode(btn.dataset.mode));
@@ -846,6 +930,31 @@ self.addEventListener('fetch', e => e.respondWith(
 
       document.getElementById('gymSplit').addEventListener('change', () => populateExercises());
       document.getElementById('exerciseSelect').addEventListener('change', () => populateExercises(document.getElementById('exerciseSelect').value));
+
+      document.getElementById('queueExerciseBtn').addEventListener('click', () => {
+        const current = buildCurrentGymExercise();
+        if (!current) {
+          showToast('Please pick or enter an exercise name first.');
+          return;
+        }
+        state.exerciseQueue.push(current);
+        renderExerciseQueue();
+        showToast(`Queued ${current.title}.`);
+      });
+
+      document.getElementById('loadTemplateBtn').addEventListener('click', () => {
+        const split = document.getElementById('gymSplit').value;
+        const tpl = SPLIT_TEMPLATES[split] || [];
+        if (!tpl.length) return;
+        const entries = tpl.map((ex) => ({
+          split,
+          title: ex.title,
+          sets: ex.sets.map((s) => ({ ...s })),
+        }));
+        state.exerciseQueue.push(...entries);
+        renderExerciseQueue();
+        showToast(`Loaded ${entries.length} ${split} exercises into queue.`);
+      });
 
       document.getElementById('addSetBtn').addEventListener('click', () => {
         const last = state.sets[state.sets.length - 1] || { reps: 10, weight: 40 };
@@ -910,6 +1019,28 @@ self.addEventListener('fetch', e => e.respondWith(
         const statusVal = document.getElementById('sessionStatus').value;
         const notesVal = document.getElementById('sessionNotes').value.trim();
 
+        if (state.mode === 'gym' && !state.editingId && state.exerciseQueue.length > 0) {
+          const now = Date.now();
+          const batch = state.exerciseQueue.map((ex, i) => ({
+            id: `pt_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+            date: dateVal,
+            status: statusVal,
+            mode: 'gym',
+            split: ex.split,
+            title: ex.title,
+            sets: ex.sets.map((s) => ({ ...s })),
+            notes: notesVal,
+            createdAt: now + i,
+          }));
+          state.sessions.push(...batch);
+          state.exerciseQueue = [];
+          saveSessions();
+          resetFormEdit();
+          renderAll();
+          showToast(`Saved ${batch.length} exercises.`);
+          return;
+        }
+
         let record = {
           id: state.editingId || `pt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           date: dateVal,
@@ -920,19 +1051,14 @@ self.addEventListener('fetch', e => e.respondWith(
         };
 
         if (state.mode === 'gym') {
-          const split = document.getElementById('gymSplit').value;
-          const sel = document.getElementById('exerciseSelect').value;
-          const title = sel === '__custom__' ? document.getElementById('customExerciseInput').value.trim() : sel;
-          if (!title) {
+          const current = buildCurrentGymExercise();
+          if (!current) {
             showToast('Please pick or enter an exercise name.');
             return;
           }
-          record.split = split;
-          record.title = title;
-          record.sets = state.sets.map((s) => ({
-            reps: Math.max(1, Number(s.reps) || 1),
-            weight: Math.max(0, Number(s.weight) || 0),
-          }));
+          record.split = current.split;
+          record.title = current.title;
+          record.sets = current.sets;
         } else if (state.mode === 'running') {
           const runType = document.getElementById('runType').value;
           const distanceKm = Math.max(0.1, Number(document.getElementById('runDistance').value) || 0);
@@ -981,7 +1107,6 @@ self.addEventListener('fetch', e => e.respondWith(
         showToast('Filtered sessions cleared.');
       });
 
-      // Export / Import JSON
       document.getElementById('exportBtn').addEventListener('click', () => {
         const blob = new Blob([JSON.stringify(state.sessions, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -1010,7 +1135,6 @@ self.addEventListener('fetch', e => e.respondWith(
         e.target.value = '';
       });
 
-      // PWA Modal
       const pwaModal = document.getElementById('pwaModal');
       document.getElementById('pwaBtn').addEventListener('click', () => {
         pwaModal.classList.remove('hidden');
@@ -1037,6 +1161,7 @@ self.addEventListener('fetch', e => e.respondWith(
       bindEvents();
       populateExercises();
       renderSets();
+      renderExerciseQueue();
       updatePreviews();
       renderAll();
     }

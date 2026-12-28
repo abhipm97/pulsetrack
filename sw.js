@@ -1,4 +1,4 @@
-const CACHE = "pulsetrack-v1";
+const CACHE = "pulsetrack-v3";
 const ASSETS = [
   "./",
   "./index.html",
